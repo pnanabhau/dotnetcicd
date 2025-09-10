@@ -1,0 +1,83 @@
+trigger:
+- main
+
+variables:
+  buildConfiguration: 'Release'
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+stages:
+- stage: Build
+  displayName: Build .NET App
+  jobs:
+  - job: BuildJob
+    displayName: Build Job
+    steps:
+
+    # Restore NuGet packages
+    - task: DotNetCoreCLI@2
+      displayName: 'Restore .NET Packages'
+      inputs:
+        command: 'restore'
+        projects: 'MyDotnetApp.csproj'
+        restoreArguments: '--configuration $(buildConfiguration)'
+        feedsToUse: 'select'
+        vstsFeed: 'MyDotnetFeed'
+
+    # Build the project
+    - task: DotNetCoreCLI@2
+      displayName: 'Build .NET Project'
+      inputs:
+        command: 'build'
+        projects: 'MyDotnetApp.csproj'
+        arguments: '--configuration $(buildConfiguration)'
+
+    # Prepare SonarCloud analysis
+    - task: SonarCloudPrepare@3
+      displayName: 'Prepare SonarCloud Analysis'
+      inputs:
+        SonarQube: 'SonarCloud'
+        organization: 'dotnetcicd'
+        scannerMode: 'MSBuild'
+        dotnetScannerVersion: '5.13.0'
+        projectKey: 'pnanabhau_dotnetcicd'
+        projectName: 'dotnetcicd'
+
+    # Run SonarCloud analysis
+    - task: SonarCloudAnalyze@3
+      displayName: 'Run SonarCloud Analysis'
+      inputs:
+        jdkVersionOption: 'JDKVersion'
+        jdkVersion: '17'
+
+    # Publish SonarCloud results
+    - task: SonarCloudPublish@3
+      displayName: 'Publish SonarCloud Results'
+      inputs:
+        pollingTimeoutSec: '300'
+
+    # Run unit tests
+    - task: DotNetCoreCLI@2
+      displayName: 'Run Unit Tests'
+      inputs:
+        command: 'test'
+        projects: 'MyDotnetApp.csproj'
+        arguments: '--configuration $(buildConfiguration) --logger "trx;LogFileName=testresults.trx" --results-directory ./TestResults'
+        testRunTitle: 'Running .NET Tests'
+
+    # Publish the project
+    - task: DotNetCoreCLI@2
+      displayName: 'Publish .NET App'
+      inputs:
+        command: 'publish'
+        publishWebProjects: true
+        arguments: '--configuration $(buildConfiguration) --output $(Build.ArtifactStagingDirectory)'
+
+    # Download artifacts from file share
+    - task: DownloadFileshareArtifacts@1
+      displayName: 'Download Artifacts'
+      inputs:
+        filesharePath: '$(Build.ArtifactStagingDirectory)'
+        artifactName: 'drop'
+        downloadPath: '$(System.ArtifactsDirectory)'
